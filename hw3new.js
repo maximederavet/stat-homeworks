@@ -1,8 +1,6 @@
-
-
 const fs = require('fs');
 
-// --- Utility functions ---
+//  Utility functions 
 function normalizeTexte(str) {
   if (!str) return '';
   let s = String(str).toLowerCase().normalize('NFD');
@@ -24,7 +22,7 @@ function compterFrequences(texte) {
   return freqs;
 }
 
-// --- RSA core functions ---
+//  RSA core functions 
 function modPow(base, exp, mod) {
   let result = 1n;
   let b = BigInt(base);
@@ -50,7 +48,7 @@ function codeToChar(codeBigInt) {
   return String.fromCharCode(n + 97);
 }
 
-// --- Modular inverse for BigInt (extended Euclidean) ---
+//  Modular inverse for BigInt (extended Euclidean) 
 function modInverseBig(a, m) {
   a = BigInt(a);
   m = BigInt(m);
@@ -68,7 +66,7 @@ function modInverseBig(a, m) {
   return x1;
 }
 
-// --- Small helpers ---
+//  Small helpers 
 function isPrime(n) {
   if (n < 2) return false;
   if (n % 2 === 0) return n === 2;
@@ -82,9 +80,7 @@ function generatePrimes(limit) {
   return primes;
 }
 
-// --- Sender key (for creating ciphertext) ---
-// NOTE: in a real attack-simulation you would not expose these here.
-// Keep them for generating the ciphertext to test the attacker.
+//  Sender key (for creating ciphertext) 
 const p_sender = 61n;
 const q_sender = 53n;
 const n_sender = p_sender * q_sender;
@@ -94,7 +90,7 @@ const d_sender = modInverseBig(e_used, phi_sender);
 
 console.log(`(sender) p=${p_sender} q=${q_sender} n=${n_sender} e=${e_used} d=${d_sender}`);
 
-// --- Load texts ---
+//  Load texts 
 let refText = fs.readFileSync('les_miserables.txt', 'utf8');
 refText = normalizeTexte(refText);
 const refFreqs = compterFrequences(refText);
@@ -111,7 +107,7 @@ let plainText = fs.readFileSync('montecristo.txt', 'utf8');
 plainText = normalizeTexte(plainText.slice(0, 8000));
 console.log(`Plaintext (first 200 chars):\n${plainText.slice(0,200)}\n`);
 
-// --- Encrypt letter-by-letter (sender) ---
+//  Encrypt letter-by-letter (sender) 
 const ciphertext = [];
 for (const ch of plainText) {
   const code = charToCode(ch);
@@ -121,7 +117,7 @@ for (const ch of plainText) {
 }
 console.log('Ciphertext length:', ciphertext.length);
 
-// --- Frequency analysis on ciphertext values (treat each BigInt value as symbol) ---
+//  Frequency analysis on ciphertext values (treat each BigInt value as symbol) 
 function cipherFreqsFromArray(arr) {
   const counts = new Map(); // key: string(cBigInt), value: {count, val:BigInt}
   for (const v of arr) {
@@ -140,7 +136,7 @@ const K = 3;
 const topCipherSymbols = cipherEntries.slice(0, K).map(x => x.val);
 console.log('Top ciphertext symbols (by freq):', topCipherSymbols.map(x=>x.toString()));
 
-// --- Helper: permutations of array ---
+//  Helper: permutations of array 
 function permutations(arr) {
   if (arr.length === 0) return [[]];
   const res = [];
@@ -152,7 +148,7 @@ function permutations(arr) {
   return res;
 }
 
-// --- Attacker: use frequency mapping first, then brute force p,q ---
+//  Attacker: use frequency mapping first, then brute force p,q 
 // Get top letters codes:
 const topLetterCodes = topLetters.map(ch => Number(charToCode(ch))); // numbers 0..26
 console.log('Top letter codes:', topLetterCodes);
@@ -228,8 +224,6 @@ function attackerUsingFreqThenFactor(cipherArr, eCandidates, primeLimit = 200) {
             mapping: perm.slice(), // numeric codes mapped to topCipherSymbols
             plaintext: plaintextGuess
           });
-
-          // You may want to stop early if you want only the first candidate:
           // return results;
         } // end permutations
       } // end eCandidates
@@ -246,7 +240,7 @@ function gcdBig(a, b) {
   return a;
 }
 
-// --- Run attacker ---
+//  Run attacker 
 const eCandidates = [3n, 5n, 17n];
 const attackResults = attackerUsingFreqThenFactor(ciphertext, eCandidates, 200);
 
@@ -255,7 +249,7 @@ if (attackResults.length === 0) {
 } else {
   console.log(`\nFound ${attackResults.length} candidate(s):`);
   attackResults.forEach((r, idx) => {
-    console.log(`\n--- Candidate #${idx+1} ---`);
+    console.log(`\n Candidate #${idx+1} `);
     console.log(`p=${r.p}, q=${r.q}, n=${r.n}, e=${r.e}, d=${r.d}`);
     console.log('mapping topCipher -> topLetters (codes):', r.mapping);
     console.log('plaintext (first 300 chars):\n', r.plaintext.slice(0,300));
