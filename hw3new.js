@@ -1,11 +1,4 @@
-/*
- * RSA letter-by-letter with frequency-first attacker
- * - top-3 ciphertext symbols -> top-3 french letters mapping
- * - brute-force p,q (small primes) and e candidates
- * - only candidates that satisfy the mapping are fully decrypted and printed
- *
- * Author: adapted for Maxime Deravet homework
- */
+
 
 const fs = require('fs');
 
@@ -270,3 +263,4 @@ if (attackResults.length === 0) {
 }
 
 console.log('\nDone.');
+
