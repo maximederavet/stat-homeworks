@@ -1,410 +1,272 @@
-
 /*
- * Statistics : Homework 2 — Frequency and RSA-like substitution analysis
- * Author: Maxime Deravet
- * 
- * This script:
- *  1. Analyzes a reference text ("Les Misérables")
- *  2. Simulates an RSA-like letter-by-letter substitution on "Montecristo"
- *  3. Performs a frequency attack (mono-letter)
- *  4. Refines using weighted bigram statistics
- *  5. Compares accuracy between both methods
+ * RSA letter-by-letter with frequency-first attacker
+ * - top-3 ciphertext symbols -> top-3 french letters mapping
+ * - brute-force p,q (small primes) and e candidates
+ * - only candidates that satisfy the mapping are fully decrypted and printed
+ *
+ * Author: adapted for Maxime Deravet homework
  */
 
 const fs = require('fs');
 
-// ======================
-// 🧩 TEXT PREPROCESSING
-// ======================
-
+// --- Utility functions ---
 function normalizeTexte(str) {
-  return str
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
-function compterFrequences(texte) {
-  const onlyLetters = texte.replace(/[^a-z]/g, "");
-  const freqs = {};
-  for (const ch of onlyLetters) freqs[ch] = (freqs[ch] || 0) + 1;
-  const total = onlyLetters.length;
-  for (const l in freqs) freqs[l] = (freqs[l] / total * 100);
-  return freqs;
-}
-
-function getSortedLetterList(freqs) {
-  return Object.entries(freqs)
-    .sort((a, b) => b[1] - a[1])
-    .map(([l]) => l);
-}
-
-// ======================
-// 🧮 BIGRAMS
-// ======================
-
-function compterBigrammes(texte) {
-  const onlyLetters = texte.replace(/[^a-z]/g, "");
-  const bigrams = {};
-  for (let i = 0; i < onlyLetters.length - 1; i++) {
-    const bg = onlyLetters[i] + onlyLetters[i + 1];
-    bigrams[bg] = (bigrams[bg] || 0) + 1;
-  }
-  const total = Object.values(bigrams).reduce((a, b) => a + b, 0);
-  for (const bg in bigrams) bigrams[bg] = (bigrams[bg] / total * 100);
-  return bigrams;
-}
-
-function getSortedBigramList(freqs) {
-  return Object.entries(freqs)
-    .sort((a, b) => b[1] - a[1])
-    .map(([bg]) => bg);
-}
-
-// ======================
-// 🔐 ENCODING SIMULATION
-// ======================
-
-function createRandomSubstitutionKey() {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz'.split('');
-  const shuffled = [...alphabet];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  const map = {};
-  for (let i = 0; i < alphabet.length; i++) {
-    map[alphabet[i]] = shuffled[i];
-  }
-  return map;
-}
-
-function encodeWithMap(text, map) {
-  return [...text].map(c => map[c] || c).join('');
-}
-
-function decodeWithMap(text, map) {
-  return [...text].map(c => map[c] || c).join('');
-}
-
-// ======================
-// 🧠 FREQUENCY ATTACK
-// ======================
-
-function buildSubstitutionMap(plainSorted, encodedSorted) {
-  const map = {};
-  const limit = Math.min(plainSorted.length, encodedSorted.length);
-  for (let i = 0; i < limit; i++) {
-    map[encodedSorted[i]] = plainSorted[i];
-  }
-  return map;
-}
-
-function compareAccuracy(trueKey, guessKey) {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz'.split('');
-  let correctCount = 0;
-  for (const plainLetter of alphabet) {
-    const trueEncoded = trueKey[plainLetter];
-    const guessedPlain = guessKey[trueEncoded];
-    if (plainLetter === guessedPlain) correctCount++;
-  }
-  return correctCount;
-}
-
-// ======================
-// ⚖️ BIGRAM WEIGHTED IMPROVEMENT
-// ======================
-
-function improveWithBigramsWeighted(plainFreqs, encodedFreqs, plainBigramFreqs, encodedBigramFreqs) {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz'.split('');
-  const map = {};
-  const used = new Set();
-
-  for (const e of alphabet) {
-    let bestLetter = null;
-    let bestScore = -Infinity;
-
-    for (const p of alphabet) {
-      // 1️⃣ Similarity on single-letter frequency
-      const fLetter = -Math.abs((encodedFreqs[e] || 0) - (plainFreqs[p] || 0));
-
-      // 2️⃣ Compute average similarity of bigrams involving e/p
-      let fBigram = 0, count = 0;
-      for (const b in encodedBigramFreqs) {
-        if (b[0] === e || b[1] === e) {
-          for (const pb in plainBigramFreqs) {
-            if ((b[0] === e && pb[0] === p) || (b[1] === e && pb[1] === p)) {
-              fBigram += Math.min(encodedBigramFreqs[b], plainBigramFreqs[pb]);
-              count++;
-            }
-          }
-        }
-      }
-      fBigram = count ? fBigram / count : 0;
-
-      // 3️⃣ Weighted score
-      const score = 0.7 * fLetter + 0.3 * fBigram;
-
-      if (score > bestScore && !used.has(p)) {
-        bestScore = score;
-        bestLetter = p;
-      }
-    }
-
-    if (bestLetter) {
-      map[e] = bestLetter;
-      used.add(bestLetter);
-    }
-  }
-
-  return map;
-}
-
-// ======================
-// 🧾 MAIN PIPELINE
-// ======================
-
-// 1. Reference analysis
-let refText = normalizeTexte(fs.readFileSync('les_miserables.txt', 'utf8'));
-const plainFreqs = compterFrequences(refText);
-const plainBigrams = compterBigrammes(refText);
-
-const plainSortedLetters = getSortedLetterList(plainFreqs);
-const plainSortedBigrams = getSortedBigramList(plainBigrams);
-
-console.log("Reference top letters:", plainSortedLetters.slice(0, 10).join(', '));
-console.log("Reference top bigrams:", plainSortedBigrams.slice(0, 10).join(', '));
-
-// 2. Encode target text
-let texte2 = normalizeTexte(fs.readFileSync('montecristo.txt', 'utf8').slice(0, 800000));
-const encodingKey = createRandomSubstitutionKey();
-const encodedTexte2 = encodeWithMap(texte2, encodingKey);
-
-// 3. Frequency attack
-const encodedFreqs = compterFrequences(encodedTexte2);
-const encodedBigrams = compterBigrammes(encodedTexte2);
-
-const encodedSortedLetters = getSortedLetterList(encodedFreqs);
-const substitutionMap = buildSubstitutionMap(plainSortedLetters, encodedSortedLetters);
-
-const correctMono = compareAccuracy(encodingKey, substitutionMap);
-console.log(`\nMono-letter accuracy: ${correctMono}/26`);
-
-// 4. Weighted bigram improvement
-const improvedMap = improveWithBigramsWeighted(plainFreqs, encodedFreqs, plainBigrams, encodedBigrams);
-
-const correctBigram = compareAccuracy(encodingKey, improvedMap);
-console.log(`Improved accuracy with bigrams: ${correctBigram}/26`);
-console.log("Gain:", correctBigram - correctMono, "letters");
-
-// 5. Decode result
-const decodedGuess = decodeWithMap(encodedTexte2, improvedMap);
-console.log("\nDecoded text (first 400 chars):");
-console.log(decodedGuess.slice(0, 400), "...");
-
-
-// Comparing clear message with decoded message in percentage
-let matchCount = 0;
-for (let i = 0; i < texte2.length; i++) {
-  if (texte2[i] === decodedGuess[i]) matchCount++;
-}
-const accuracyPercent = (matchCount / texte2.length * 100).toFixed(2);
-console.log(`\nOverall decoding accuracy: ${accuracyPercent}%`);
-
-
-
-// ======================
-// 🧠 LANGUAGE-MODEL SCORING + HILLCLIMB
-// ======================
-
-// Probabilités (0..1) à partir de tes fréquences en % (déjà normalisées à 100)
-function toProbMap(obj, smooth = 1e-9) {
-  const out = {};
-  let sum = 0;
-  for (const k in obj) sum += obj[k];
-  for (const k in obj) out[k] = Math.max(obj[k] / (sum || 1), smooth);
-  return out;
-}
-
-// Construit un tableau rapide des bigrams -> p, et unigrams -> p
-const uniRefProb = (() => {
-  // reconstruire unigrams depuis refText pour coller aux lettres a-z uniquement
-  const onlyLetters = refText.replace(/[^a-z]/g, "");
-  const counts = {};
-  for (const ch of onlyLetters) counts[ch] = (counts[ch] || 0) + 1;
-  let tot = onlyLetters.length || 1;
-  const out = {};
-  for (const k in counts) out[k] = counts[k] / tot;
-  // lissage minimal pour toutes les lettres a-z
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz'.split('');
-  for (const a of alphabet) out[a] = out[a] ?? 1e-9;
-  return out;
-})();
-
-const biRefProb = toProbMap(plainBigrams, 1e-9);
-
-// Log-sum score : mélange bigrammes/unigrammes (alpha ~ poids bigrammes)
-function scoreDecodedTextLM(decodedText, alpha = 0.7, smooth = 1e-9) {
-  // sécurité si texte trop court
-  if (decodedText.length < 2) return -1e12;
-  let s = 0.0;
-
-  // unigramme du premier caractère
-  const p0 = (uniRefProb[decodedText[0]] ?? smooth);
-  s += Math.log(p0 + smooth);
-
-  for (let i = 0; i < decodedText.length - 1; i++) {
-    const a = decodedText[i], b = decodedText[i + 1];
-    const pUni = (uniRefProb[b] ?? smooth);
-    const pBi = (biRefProb[a + b] ?? 0.0);
-    const pMix = alpha * (pBi + smooth) + (1 - alpha) * (pUni + smooth);
-    s += Math.log(pMix);
-  }
+  if (!str) return '';
+  let s = String(str).toLowerCase().normalize('NFD');
+  s = s.replace(/[\u0300-\u036f]/g, '');
+  s = s.replace(/[^a-z\s]/g, ' ');
+  s = s.replace(/\s+/g, ' ').trim();
   return s;
 }
 
-// Applique une map (cipher->plain) au texte
-function decodeWithMappingFast(text, map) {
-  let out = '';
-  out = [...text].map(c => map[c] || c).join('');
-  return out;
-}
-
-// Copie profonde d'une map {c->p}
-function copyMap(m) {
-  const n = {};
-  for (const k in m) n[k] = m[k];
-  return n;
-}
-
-// Construit la liste des symboles chiffrés réellement présents (réduit l'espace)
-function cipherAlphabetFromText(text) {
-  const S = new Set();
-  for (const ch of text) if (/[a-z]/.test(ch)) S.add(ch);
-  return Array.from(S);
-}
-
-// Échantillonner le texte pour accélérer le scoring
-function sampleText(text, maxLen = 200000) {
-  if (text.length <= maxLen) return text;
-  // on prend un bloc central pour limiter le biais des débuts/fins
-  const start = Math.floor((text.length - maxLen) / 2);
-  return text.slice(start, start + maxLen);
-}
-
-// Score d'une map via le LM
-function scoreMap(map, textSample, alpha = 0.7) {
-  const dec = decodeWithMappingFast(textSample, map);
-  return scoreDecodedTextLM(dec, alpha);
-}
-
-// Hillclimb : on tente des swaps qui améliorent le score
-function hillclimbOptimize(initialMap, textCipher, {
-  maxPasses = 30,
-  alpha = 0.7,
-  sampleLen = 200000,
-  anneal = true,
-  startTemp = 0.5,
-  endTemp = 0.05
-} = {}) {
-  const workMap = copyMap(initialMap);
-  const symbols = cipherAlphabetFromText(textCipher);
-  const sample = sampleText(textCipher, sampleLen);
-
-  let bestScore = scoreMap(workMap, sample, alpha);
-  let improvedAny = true;
-  let passNum = 0;
-
-  while (improvedAny && passNum < maxPasses) {
-    passNum++;
-    improvedAny = false;
-
-    // Température pour simulated annealing (linéaire)
-    const T = anneal
-      ? startTemp + (endTemp - startTemp) * (passNum - 1) / Math.max(1, (maxPasses - 1))
-      : 0.0;
-
-    // toutes les paires i<j en ordre aléatoire
-    const pairs = [];
-    for (let i = 0; i < symbols.length; i++) {
-      for (let j = i + 1; j < symbols.length; j++) pairs.push([i, j]);
-    }
-    for (let k = pairs.length - 1; k > 0; k--) {
-      const r = Math.floor(Math.random() * (k + 1));
-      [pairs[k], pairs[r]] = [pairs[r], pairs[k]];
-    }
-
-    for (const [i, j] of pairs) {
-      const a = symbols[i], b = symbols[j];
-      if (!workMap[a] || !workMap[b]) continue;
-
-      // swap images
-      const savedA = workMap[a], savedB = workMap[b];
-      workMap[a] = savedB; workMap[b] = savedA;
-
-      const s = scoreMap(workMap, sample, alpha);
-      const delta = s - bestScore;
-
-      let accept = false;
-      if (delta > 0) {
-        accept = true;
-      } else if (anneal && T > 0) {
-        // acceptez parfois un move défavorable
-        const prob = Math.exp(delta / T);
-        if (Math.random() < prob) accept = true;
-      }
-
-      if (accept) {
-        bestScore = s;
-        improvedAny = improvedAny || (delta > 0);
-        // garder le swap, continuer
-      } else {
-        // revert
-        workMap[a] = savedA; workMap[b] = savedB;
-      }
-    }
-
-    // petit log compact
-    console.log(`[HC] pass ${passNum}, score=${bestScore.toFixed(2)}, improved=${improvedAny}`);
+function compterFrequences(texte) {
+  const freqs = {};
+  for (const ch of texte) {
+    freqs[ch] = (freqs[ch] || 0) + 1;
   }
-
-  // Dernière passe d’affinage sur le texte complet (sans annealing)
-  const fullScoreBefore = scoreMap(workMap, textCipher, alpha);
-  console.log(`[HC] Full-text score: ${fullScoreBefore.toFixed(2)}`);
-  return workMap;
+  const total = texte.length || 1;
+  for (const l in freqs) {
+    freqs[l] = (freqs[l] / total * 100).toFixed(2);
+  }
+  return freqs;
 }
 
-// ======================
-// 🚀 LANCEMENT OPTIMISATION
-// ======================
-
-// Point de départ : essaye d’abord ta carte bigrammes pondérés, sinon la mono-lettre
-let startMap = Object.keys(improvedMap).length === 26 ? improvedMap : substitutionMap;
-
-console.log("\n=== Language-Model Hillclimb Optimization ===");
-const lmOptimizedMap = hillclimbOptimize(startMap, encodedTexte2, {
-  maxPasses: 25,       // monte à 40 si tu veux encore forcer
-  alpha: 0.75,         // poids bigrammes (0.6–0.85 est souvent bien)
-  sampleLen: 200000,   // échantillon pour vitesse; mets 400k si ta machine suit
-  anneal: true,
-  startTemp: 0.3,
-  endTemp: 0.05
-});
-
-// Qualité de la permutation trouvée (par rapport à la clé vraie)
-const correctLM = compareAccuracy(encodingKey, lmOptimizedMap);
-console.log(`Permutation accuracy after LM-hillclimb: ${correctLM}/26 (gain ${correctLM - Math.max(correctMono, correctBigram)} vs best prior)`);
-
-// Décodage final + précision globale (caractère par caractère)
-const decodedLM = decodeWithMap(encodedTexte2, lmOptimizedMap);
-
-// comparer au clair
-let matchLM = 0;
-for (let i = 0; i < texte2.length; i++) {
-  if (texte2[i] === decodedLM[i]) matchLM++;
+// --- RSA core functions ---
+function modPow(base, exp, mod) {
+  let result = 1n;
+  let b = BigInt(base);
+  let e = BigInt(exp);
+  let m = BigInt(mod);
+  while (e > 0n) {
+    if ((e & 1n) === 1n) result = (result * b) % m;
+    b = (b * b) % m;
+    e = e >> 1n;
+  }
+  return result;
 }
-const accLM = (matchLM / texte2.length * 100).toFixed(2);
 
-console.log("\nDecoded (LM-optimized) — first 500 chars:");
-console.log(decodedLM.slice(0, 500), "...");
-console.log(`\nOverall decoding accuracy (LM-optimized): ${accLM}%`);
+// Alphabet mapping (a..z -> 0..25, space -> 26)
+function charToCode(letter) {
+  if (letter === ' ') return 26n;
+  return BigInt(letter.charCodeAt(0) - 97);
+}
+function codeToChar(codeBigInt) {
+  const n = Number(codeBigInt);
+  if (n === 26) return ' ';
+  if (n < 0 || n > 26) return '?';
+  return String.fromCharCode(n + 97);
+}
+
+// --- Modular inverse for BigInt (extended Euclidean) ---
+function modInverseBig(a, m) {
+  a = BigInt(a);
+  m = BigInt(m);
+  if (m === 1n) return 0n;
+  let m0 = m;
+  let x0 = 0n, x1 = 1n;
+  let aa = a;
+  let mm = m;
+  while (aa > 1n) {
+    const q = aa / mm;
+    [aa, mm] = [mm, aa % mm];
+    [x0, x1] = [x1 - q * x0, x0];
+  }
+  if (x1 < 0n) x1 += m0;
+  return x1;
+}
+
+// --- Small helpers ---
+function isPrime(n) {
+  if (n < 2) return false;
+  if (n % 2 === 0) return n === 2;
+  const r = Math.floor(Math.sqrt(n));
+  for (let i = 3; i <= r; i += 2) if (n % i === 0) return false;
+  return true;
+}
+function generatePrimes(limit) {
+  const primes = [];
+  for (let i = 2; i <= limit; i++) if (isPrime(i)) primes.push(i);
+  return primes;
+}
+
+// --- Sender key (for creating ciphertext) ---
+// NOTE: in a real attack-simulation you would not expose these here.
+// Keep them for generating the ciphertext to test the attacker.
+const p_sender = 61n;
+const q_sender = 53n;
+const n_sender = p_sender * q_sender;
+const phi_sender = (p_sender - 1n) * (q_sender - 1n);
+const e_used = 17n;
+const d_sender = modInverseBig(e_used, phi_sender);
+
+console.log(`(sender) p=${p_sender} q=${q_sender} n=${n_sender} e=${e_used} d=${d_sender}`);
+
+// --- Load texts ---
+let refText = fs.readFileSync('les_miserables.txt', 'utf8');
+refText = normalizeTexte(refText);
+const refFreqs = compterFrequences(refText);
+
+// pick top-3 letters from reference (most frequent)
+const topLetters = Object.entries(refFreqs)
+  .sort((a,b) => b[1] - a[1])
+  .slice(0, 3)
+  .map(x => x[0]); // e.g. ['e','a','i']
+console.log('Top 3 reference letters:', topLetters);
+
+// plaintext (short example or longer)
+let plainText = fs.readFileSync('montecristo.txt', 'utf8');
+plainText = normalizeTexte(plainText.slice(0, 8000));
+console.log(`Plaintext (first 200 chars):\n${plainText.slice(0,200)}\n`);
+
+// --- Encrypt letter-by-letter (sender) ---
+const ciphertext = [];
+for (const ch of plainText) {
+  const code = charToCode(ch);
+  // if unknown char, skip (shouldn't happen after normalize)
+  if (code === null) continue;
+  ciphertext.push(modPow(code, e_used, n_sender));
+}
+console.log('Ciphertext length:', ciphertext.length);
+
+// --- Frequency analysis on ciphertext values (treat each BigInt value as symbol) ---
+function cipherFreqsFromArray(arr) {
+  const counts = new Map(); // key: string(cBigInt), value: {count, val:BigInt}
+  for (const v of arr) {
+    const key = v.toString();
+    const prev = counts.get(key);
+    if (prev) prev.count++;
+    else counts.set(key, { count: 1, val: v });
+  }
+  const entries = Array.from(counts.values());
+  entries.sort((a,b) => b.count - a.count);
+  return entries; // sorted descending by count
+}
+
+const cipherEntries = cipherFreqsFromArray(ciphertext);
+const K = 3;
+const topCipherSymbols = cipherEntries.slice(0, K).map(x => x.val);
+console.log('Top ciphertext symbols (by freq):', topCipherSymbols.map(x=>x.toString()));
+
+// --- Helper: permutations of array ---
+function permutations(arr) {
+  if (arr.length === 0) return [[]];
+  const res = [];
+  for (let i=0; i<arr.length; i++) {
+    const cur = arr[i];
+    const rest = arr.slice(0,i).concat(arr.slice(i+1));
+    for (const perm of permutations(rest)) res.push([cur].concat(perm));
+  }
+  return res;
+}
+
+// --- Attacker: use frequency mapping first, then brute force p,q ---
+// Get top letters codes:
+const topLetterCodes = topLetters.map(ch => Number(charToCode(ch))); // numbers 0..26
+console.log('Top letter codes:', topLetterCodes);
+
+// Candidate loop: primes up to limit
+function attackerUsingFreqThenFactor(cipherArr, eCandidates, primeLimit = 200) {
+  const primes = generatePrimes(primeLimit);
+  const results = [];
+
+  // generate permutations of mapping topCipherSymbols -> topLetters
+  const letterPerms = permutations(topLetterCodes); // array of arrays of codes
+  console.log(`Trying ${letterPerms.length} permutations of top-${K} mapping.`);
+
+  // Iterate prime pairs
+  for (let i=0; i < primes.length; i++) {
+    for (let j=i+1; j < primes.length; j++) {
+      const p = BigInt(primes[i]);
+      const q = BigInt(primes[j]);
+      const nCand = p * q;
+
+      // ciphertext numbers must be < nCand (quick filter)
+      let tooSmall = false;
+      for (const c of cipherArr) { if (c >= nCand) { tooSmall = true; break; } }
+      if (tooSmall) continue;
+
+      const phi = (p - 1n) * (q - 1n);
+
+      // try each candidate e
+      for (const eCand of eCandidates) {
+        if (gcdBig(eCand, phi) !== 1n) continue;
+        const dCand = modInverseBig(eCand, phi);
+        if (dCand === null) continue;
+
+        // For performance: try mapping constraints before decrypting full message.
+        // For each permutation of topLetters, check if decrypt(topCipherSymbol) == mapped code
+        for (const perm of letterPerms) {
+          let mappingHolds = true;
+          for (let k = 0; k < topCipherSymbols.length; k++) {
+            const sym = topCipherSymbols[k]; // BigInt cipher symbol
+            const expectedCode = BigInt(perm[k]); // BigInt target code
+            const dec = modPow(sym, dCand, nCand);
+            if (dec !== expectedCode) { mappingHolds = false; break; }
+          }
+          if (!mappingHolds) continue;
+
+          // If mapping holds for all top-K symbols, decrypt whole message and accept candidate.
+          let plaintextGuess = '';
+          let ok = true;
+          for (const c of cipherArr) {
+            const dec = modPow(c, dCand, nCand);
+            const ch = codeToChar(dec);
+            if (ch === '?') { ok = false; break; }
+            plaintextGuess += ch;
+          }
+          if (!ok) continue;
+
+          // Deterministic re-encrypt check (safety): re-encrypt plaintext codes and compare ciphertext
+          let reok = true;
+          for (let idx=0; idx < cipherArr.length; idx++) {
+            const code = charToCode(plaintextGuess[idx]);
+            const cRe = modPow(code, eCand, nCand);
+            if (cRe !== cipherArr[idx]) { reok = false; break; }
+          }
+          if (!reok) continue;
+
+          // Candidate validated: push result
+          results.push({
+            p: primes[i],
+            q: primes[j],
+            n: nCand.toString(),
+            e: eCand.toString(),
+            d: dCand.toString(),
+            mapping: perm.slice(), // numeric codes mapped to topCipherSymbols
+            plaintext: plaintextGuess
+          });
+
+          // You may want to stop early if you want only the first candidate:
+          // return results;
+        } // end permutations
+      } // end eCandidates
+    } // end j
+  } // end i
+
+  return results;
+}
+
+// gcd for BigInt
+function gcdBig(a, b) {
+  a = BigInt(a); b = BigInt(b);
+  while (b) { [a, b] = [b, a % b]; }
+  return a;
+}
+
+// --- Run attacker ---
+const eCandidates = [3n, 5n, 17n];
+const attackResults = attackerUsingFreqThenFactor(ciphertext, eCandidates, 200);
+
+if (attackResults.length === 0) {
+  console.log('\nNo candidate found with the top-3 frequency constraints.');
+} else {
+  console.log(`\nFound ${attackResults.length} candidate(s):`);
+  attackResults.forEach((r, idx) => {
+    console.log(`\n--- Candidate #${idx+1} ---`);
+    console.log(`p=${r.p}, q=${r.q}, n=${r.n}, e=${r.e}, d=${r.d}`);
+    console.log('mapping topCipher -> topLetters (codes):', r.mapping);
+    console.log('plaintext (first 300 chars):\n', r.plaintext.slice(0,300));
+  });
+}
+
+console.log('\nDone.');
