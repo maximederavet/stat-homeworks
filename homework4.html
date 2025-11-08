@@ -2,120 +2,406 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Law of Large Numbers Simulation – Dice Experiment</title>
+  <title>LLN & CLT Simulation – Dice Experiment</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     body {
       background: #121212;
       color: #eee;
-      font-family: "Segoe UI", sans-serif;
+      font-family: "Segoe UI", sans-serif; 
       text-align: center;
-      padding: 40px;
+      padding: 20px 40px 60px 40px;
     }
     canvas {
-      /* Larger chart container: wider and taller */
-      max-width: 1200px;
-      width: 90%;
-      height: 600px;
-      margin: 30px auto;
       background: #1e1e1e;
       border-radius: 10px;
       padding: 20px;
       box-sizing: border-box; /* ensure padding doesn't expand outer size */
+      margin: 20px auto;
+    }
+    /* Style for the original CLT chart */
+    #cltChart {
+      max-width: 1200px;
+      width: 90%;
+      height: 600px;
+    }
+
+    /* Styles for the new LLN section */
+    hr {
+      border: 1px solid #333;
+      margin: 50px auto;
+      width: 80%;
+    }
+    .controls {
+      margin: 20px auto;
+      display: flex;
+      gap: 15px;
+      justify-content: center;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .controls label {
+      font-size: 0.9em;
+      color: #aaa;
+    }
+    .controls input {
+      background: #2a2a2a;
+      color: #eee;
+      border: 1px solid #444;
+      border-radius: 5px;
+      padding: 8px;
+      width: 100px;
+      font-family: "Segoe UI", sans-serif;
+    }
+    .controls button {
+      background: #376dbe;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 5px;
+      font-size: 1em;
+      font-weight: bold;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .controls button:hover {
+      background: #4a80d1;
+    }
+
+    /* Flex container for the 2 LLN charts */
+    .chart-container-lln {
+      display: flex;
+      flex-direction: column; /* Stack them vertically */
+      justify-content: center;
+      align-items: center; /* Center them */
+      gap: 20px;
+      width: 95%;
+      max-width: 1600px; 
+      margin: 20px auto;
+      flex-wrap: wrap; 
+    }
+    /* Main chart (trajectories) */
+    #llnChart {
+      width: 90%; 
+      max-width: 1200px; 
+      min-width: 300px;
+      height: 500px;
+      margin: 0;
+    }
+    /* Histogram (final distribution) */
+    #llnHistogram {
+      width: 90%; 
+      max-width: 1200px; 
+      min-width: 250px;
+      height: 500px;
+      margin: 0;
     }
   </style>
 </head>
 <body>
-  <h1>🎲 Law of Large Numbers Simulation</h1>
-  <p>25 dice rolls per experiment — success on 4, 5, 6 — repeated 1 000 000 times</p>
+  <!-- ================================================== -->
+  <!-- SECTION 1: CLT                                     -->
+  <!-- ================================================== -->
+  <h1>🎲 Simulation 1: Central Limit Theorem (CLT)</h1>
+  <p>Distribution of the <b>total number of successes</b> (out of 25 rolls) after 1,000,000 experiments.</p>
+  <p>Success = 4, 5, or 6 (p=0.5)</p>
 
-  <canvas id="chart"></canvas>
+  <canvas id="cltChart"></canvas>
+
+  <hr />
+
+  <!-- ================================================== -->
+  <!-- SECTION 2: Law of Large Numbers            -->
+  <!-- ================================================== -->
+  <h2>🎲 Simulation 2 : Law of Large Numbers (LLN)</h2>
+  <p>Convergence of the <b>relative frequency f(n)</b> towards the probability <b>p=0.5</b>.</p>
+  
+  <div class="controls">
+      <label for="n_trials_input">Number of rolls (N) per trajectory:</label>
+      <input id="n_trials_input" type="number" value="1000" min="100" max="10000" step="100">
+      <label for="m_trajectories_input">Number of trajectories (m):</label>
+      <input id="m_trajectories_input" type="number" value="50" min="1" max="200">
+      <button id="run_lln_sim">Run Simulation (LLN)</button>
+  </div>
+
+  <div class="chart-container-lln">
+    <canvas id="llnChart"></canvas>
+    <canvas id="llnHistogram"></canvas>
+  </div>
 
   <script>
-    // Parameters
-    const TRIALS_PER_EXPERIMENT = 25;
-    const NUM_EXPERIMENTS = 1000000;
+    // Global variables for chart instances
+    let llnChartInstance = null;
+    let llnHistogramInstance = null;
+    const THEORETICAL_PROBABILITY = 0.5;
 
+    // --- Die roll function (used by both simulations) ---
     function rollDie() {
       return Math.floor(Math.random() * 6) + 1; // 1–6
     }
-
-    function runSingleExperiment() {
-      let successes = 0;
-      for (let i = 0; i < TRIALS_PER_EXPERIMENT; i++) {
-        const roll = rollDie();
-        if (roll >= 4) successes++;
-      }
-      return successes;
+    function isSuccess() {
+      return rollDie() >= 4; // Success on 4, 5, 6
     }
 
-    // Run all experiments
-    const results = Array.from({ length: NUM_EXPERIMENTS }, runSingleExperiment);
 
-    // Build frequency distribution
-    const freq = Array(TRIALS_PER_EXPERIMENT + 1).fill(0);
-    for (const score of results) freq[score]++;
+    // ============================================================
+    // --- PART 1: CLT SIMULATION LOGIC
+    // ============================================================
+    function runCLTSimulation() {
+      // Parameters
+      const TRIALS_PER_EXPERIMENT = 25;
+      const NUM_EXPERIMENTS = 1000000;
 
-    // Compute mean
-    const mean = results.reduce((sum, v) => sum + v, 0) / results.length;
+      function runSingleExperiment() {
+        let successes = 0;
+        for (let i = 0; i < TRIALS_PER_EXPERIMENT; i++) {
+          if (isSuccess()) successes++;
+        }
+        return successes;
+      }
 
-    console.log(`Observed mean: ${mean.toFixed(2)}`);
+      // Run all experiments
+      const results = Array.from({ length: NUM_EXPERIMENTS }, runSingleExperiment);
 
-    // Create chart
-    const ctx = document.getElementById("chart").getContext("2d");
-    new Chart(ctx, {
-      type: "bar",
-      data: {
-        labels: freq.map((_, i) => i),
-        datasets: [
-          {
-            label: "Frequency of total successes (out of 25)",
-            data: freq,
-            backgroundColor: "rgba(54, 162, 235, 0.6)",
-            borderColor: "rgba(54, 162, 235, 1)",
-            borderWidth: 1,
+      // Build frequency distribution
+      const freq = Array(TRIALS_PER_EXPERIMENT + 1).fill(0);
+      for (const score of results) freq[score]++;
+
+      // Compute mean
+      const mean = results.reduce((sum, v) => sum + v, 0) / results.length;
+      console.log(`CLT Observed mean (out of 25): ${mean.toFixed(2)}`);
+
+      // Create chart
+      const ctx = document.getElementById("cltChart").getContext("2d");
+      new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: freq.map((_, i) => i),
+          datasets: [
+            {
+              label: "Frequency of number of successes (out of 25)",
+              data: freq,
+              backgroundColor: "rgba(54, 162, 235, 0.6)",
+              borderColor: "rgba(54, 162, 235, 1)",
+              borderWidth: 1,
+            },
+            {
+              label: `Expected mean = ${TRIALS_PER_EXPERIMENT / 2}`,
+              data: freq.map((_, i) => (i === Math.round(TRIALS_PER_EXPERIMENT / 2) ? Math.max(...freq) : null)),
+              type: "line",
+              borderColor: "rgba(255, 99, 132, 0.8)",
+              borderWidth: 3,
+              pointRadius: 0,
+            },
+          ],
+        },
+        options: {
+          scales: {
+            x: {
+              title: { display: true, text: "Number of successes (out of 25)", color: "#aaa" },
+              ticks: { color: "#ccc" },
+              grid: { color: "#333" }
+            },
+            y: {
+              title: { display: true, text: `Frequency (out of ${NUM_EXPERIMENTS} exp.)`, color: "#aaa" },
+              ticks: { color: "#ccc" },
+              grid: { color: "#333" }
+            },
           },
-          {
-            label: `Expected mean = ${TRIALS_PER_EXPERIMENT / 2}`,
-            data: freq.map((_, i) => (i === TRIALS_PER_EXPERIMENT / 2 ? Math.max(...freq) : null)),
-            type: "line",
-            borderColor: "rgba(255, 99, 132, 0.8)",
-            borderWidth: 2,
-            pointRadius: 0,
-          },
-        ],
-      },
-      options: {
-        scales: {
-          x: {
+          plugins: {
             title: {
               display: true,
-              text: "Number of successes (out of 25)",
-              color: "#aaa"
+              text: `Observed mean ≈ ${mean.toFixed(2)} — Expected = 12.5`,
+              color: "#eee",
+              padding: 20,
+              font: { size: 16 }
             },
-            ticks: { color: "#ccc" },
-          },
-          y: {
-            title: {
-              display: true,
-              text: "Frequency (over 1 000 000 experiments)",
-              color: "#aaa"
-            },
-            ticks: { color: "#ccc" },
+            legend: { labels: { color: "#ddd" } },
           },
         },
-        plugins: {
-          title: {
-            display: true,
-            text: `Observed mean ≈ ${mean.toFixed(2)} — Expected = 12,5`,
-            color: "#eee",
-            padding: 20,
-            font: { size: 16 }
-          },
-          legend: { labels: { color: "#ddd" } },
+      });
+    }
+
+
+    // ============================================================
+    // --- PART 2: LLN SIMULATION LOGIC
+    // ============================================================
+
+    /**
+     * Runs a single trajectory of N rolls and returns the history of f(n)
+     * @param {number} N_TRIALS - Total number of rolls (n max)
+     * @returns {number[]} An array of N relative frequencies [f(1), f(2), ..., f(N)]
+     */
+    function runLLNTrajectory(N_TRIALS) {
+      let successes = 0;
+      const trajectoryData = [];
+      for (let n = 1; n <= N_TRIALS; n++) {
+        if (isSuccess()) {
+          successes++;
+        }
+        trajectoryData.push(successes / n); // f(n) = successes / n
+      }
+      return trajectoryData;
+    }
+
+    /**
+     * Builds a histogram from data
+     * @param {number[]} data - Array of numbers (e.g., final frequencies)
+     * @param {number} min - Minimum value for bins
+     * @param {number} max - Maximum value for bins
+     * @param {number} numBins - Number of bins
+     * @returns {{labels: string[], bins: number[]}}
+     */
+    function buildHistogram(data, min, max, numBins) {
+      const binWidth = (max - min) / numBins;
+      const bins = Array(numBins).fill(0);
+      const labels = [];
+
+      for (let i = 0; i < numBins; i++) {
+        const binStart = min + i * binWidth;
+        const binEnd = binStart + binWidth;
+        labels.push(`${binStart.toFixed(3)}`);
+      }
+
+      for (const value of data) {
+        if (value >= min && value < max) {
+          const binIndex = Math.floor((value - min) / binWidth);
+          bins[binIndex]++;
+        }
+      }
+      return { labels, bins };
+    }
+
+    /**
+     * Main function to run the LLN simulation and draw the charts
+     */
+    function runLLNSimulation() {
+      // 1. Read parameters from inputs
+      const N_TRIALS = parseInt(document.getElementById('n_trials_input').value, 10) || 1000;
+      const M_TRAJECTORIES = parseInt(document.getElementById('m_trajectories_input').value, 10) || 50;
+
+      // 2. Destroy old charts if they exist (to redraw)
+      if (llnChartInstance) llnChartInstance.destroy();
+      if (llnHistogramInstance) llnHistogramInstance.destroy();
+
+      // 3. Run simulations
+      const lln_datasets = [];
+      const finalFrequencies = []; // For the histogram
+      const labels_n = Array.from({ length: N_TRIALS }, (_, i) => i + 1); // X Labels [1, 2, ..., N]
+
+      for (let m = 0; m < M_TRAJECTORIES; m++) {
+        const trajectory = runLLNTrajectory(N_TRIALS);
+        
+        // Store the final frequency
+        finalFrequencies.push(trajectory[trajectory.length - 1]);
+
+        // Add the trajectory to the dataset
+        lln_datasets.push({
+          label: `Trajectory ${m + 1}`,
+          data: trajectory,
+          borderColor: `rgba(0, 150, 255, 0.1)`, // Very transparent blue
+          borderWidth: 1.5,
+          pointRadius: 0,
+          hidden: m >= 20 // Hide if more than 20 trajectories for readability
+        });
+      }
+
+      // 4. Add the theoretical probability line p=0.5
+      lln_datasets.push({
+        label: `Probability p = ${THEORETICAL_PROBABILITY}`,
+        data: Array(N_TRIALS).fill(THEORETICAL_PROBABILITY),
+        borderColor: 'rgba(255, 99, 132, 1)', // Bright red
+        borderWidth: 3,
+        pointRadius: 0,
+        borderDash: [10, 5] // Dashed line
+      });
+
+      // 5. Build the histogram data
+      // We zoom the histogram around 0.5 to see better
+      const { labels: histoLabels, bins: histoBins } = buildHistogram(finalFrequencies, 0.4, 0.6, 20);
+
+      // 6. Draw the main chart (Trajectories)
+      const ctxLLN = document.getElementById("llnChart").getContext("2d");
+      llnChartInstance = new Chart(ctxLLN, {
+        type: 'line',
+        data: {
+          labels: labels_n,
+          datasets: lln_datasets,
         },
-      },
+        options: {
+          scales: {
+            x: {
+              type: 'linear', // Numeric X-axis
+              title: { display: true, text: 'Number of rolls (n)', color: '#aaa' },
+              ticks: { color: '#ccc' },
+              grid: { color: '#333' }
+            },
+            y: {
+              title: { display: true, text: 'Relative frequency f(n)', color: '#aaa' },
+              min: 0.0,
+              max: 1.0, // Y-axis from 0 to 1
+              ticks: { color: '#ccc' },
+              grid: { color: '#333' }
+            }
+          },
+          plugins: {
+            title: { display: true, text: `Convergence of ${M_TRAJECTORIES} trajectories (N=${N_TRIALS})`, color: '#eee', font: { size: 16 } },
+            legend: { display: M_TRAJECTORIES <= 20, labels: { color: '#ddd' } }, // Hide legend if too many items
+            tooltip: { enabled: false } // Disable for performance
+          },
+          animation: { duration: 0 } // No animation for speed
+        }
+      });
+      
+      // 7. Draw the histogram (Final distribution)
+      const ctxHisto = document.getElementById("llnHistogram").getContext("2d");
+      llnHistogramInstance = new Chart(ctxHisto, {
+        type: 'bar',
+        data: {
+          labels: histoLabels,
+          datasets: [{
+            label: 'Distribution of f(N)',
+            data: histoBins,
+            backgroundColor: 'rgba(0, 200, 100, 0.6)',
+            borderColor: 'rgba(0, 200, 100, 1)',
+            borderWidth: 1
+          }]
+        },
+        options: {
+          scales: {
+            x: {
+              title: { display: true, text: `Final frequency f(N=${N_TRIALS})`, color: '#aaa' },
+              ticks: { color: '#ccc', maxRotation: 70, minRotation: 70 },
+              grid: { display: false }
+            },
+            y: {
+              title: { display: true, text: `Count (out of ${M_TRAJECTORIES})`, color: '#aaa' },
+              ticks: { color: '#ccc', stepSize: 1 }, // Count by 1
+              grid: { color: '#333' }
+            }
+          },
+          plugins: {
+            title: { display: true, text: 'Distribution of f(N)', color: '#eee', font: { size: 16 } },
+            legend: { display: false }
+          }
+        }
+      });
+    }
+
+    // ============================================================
+    // --- STARTUP
+    // ============================================================
+    window.addEventListener('load', () => {
+      // Run CLT simulation on load
+      runCLTSimulation();
+
+      // Attach event to the button for the LLN simulation
+      document.getElementById('run_lln_sim').addEventListener('click', runLLNSimulation);
+      
+      // Run LLN simulation once on load
+      runLLNSimulation();
     });
+
   </script>
 </body>
 </html>
