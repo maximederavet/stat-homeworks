@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Law of Large Numbers Simulation – Dice Experiment</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      background: #121212;
+      color: #eee;
+      font-family: "Segoe UI", sans-serif;
+      text-align: center;
+      padding: 40px;
+    }
+    canvas {
+      /* Larger chart container: wider and taller */
+      max-width: 1200px;
+      width: 90%;
+      height: 600px;
+      margin: 30px auto;
+      background: #1e1e1e;
+      border-radius: 10px;
+      padding: 20px;
+      box-sizing: border-box; /* ensure padding doesn't expand outer size */
+    }
+  </style>
+</head>
+<body>
+  <h1>🎲 Law of Large Numbers Simulation</h1>
+  <p>25 dice rolls per experiment — success on 4, 5, 6 — repeated 1 000 000 times</p>
+
+  <canvas id="chart"></canvas>
+
+  <script>
+    // Parameters
+    const TRIALS_PER_EXPERIMENT = 25;
+    const NUM_EXPERIMENTS = 1000000;
+
+    function rollDie() {
+      return Math.floor(Math.random() * 6) + 1; // 1–6
+    }
+
+    function runSingleExperiment() {
+      let successes = 0;
+      for (let i = 0; i < TRIALS_PER_EXPERIMENT; i++) {
+        const roll = rollDie();
+        if (roll >= 4) successes++;
+      }
+      return successes;
+    }
+
+    // Run all experiments
+    const results = Array.from({ length: NUM_EXPERIMENTS }, runSingleExperiment);
+
+    // Build frequency distribution
+    const freq = Array(TRIALS_PER_EXPERIMENT + 1).fill(0);
+    for (const score of results) freq[score]++;
+
+    // Compute mean
+    const mean = results.reduce((sum, v) => sum + v, 0) / results.length;
+
+    console.log(`Observed mean: ${mean.toFixed(2)}`);
+
+    // Create chart
+    const ctx = document.getElementById("chart").getContext("2d");
+    new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: freq.map((_, i) => i),
+        datasets: [
+          {
+            label: "Frequency of total successes (out of 25)",
+            data: freq,
+            backgroundColor: "rgba(54, 162, 235, 0.6)",
+            borderColor: "rgba(54, 162, 235, 1)",
+            borderWidth: 1,
+          },
+          {
+            label: `Expected mean = ${TRIALS_PER_EXPERIMENT / 2}`,
+            data: freq.map((_, i) => (i === TRIALS_PER_EXPERIMENT / 2 ? Math.max(...freq) : null)),
+            type: "line",
+            borderColor: "rgba(255, 99, 132, 0.8)",
+            borderWidth: 2,
+            pointRadius: 0,
+          },
+        ],
+      },
+      options: {
+        scales: {
+          x: {
+            title: {
+              display: true,
+              text: "Number of successes (out of 25)",
+              color: "#aaa"
+            },
+            ticks: { color: "#ccc" },
+          },
+          y: {
+            title: {
+              display: true,
+              text: "Frequency (over 1 000 000 experiments)",
+              color: "#aaa"
+            },
+            ticks: { color: "#ccc" },
+          },
+        },
+        plugins: {
+          title: {
+            display: true,
+            text: `Observed mean ≈ ${mean.toFixed(2)} — Expected = 12,5`,
+            color: "#eee",
+            padding: 20,
+            font: { size: 16 }
+          },
+          legend: { labels: { color: "#ddd" } },
+        },
+      },
+    });
+  </script>
+</body>
+</html>
